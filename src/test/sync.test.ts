@@ -4,6 +4,7 @@ import {
   createTransactionOffline,
   deleteTransactionOffline,
   runSync,
+  seedDefaultsForUser,
   updateTransactionOffline,
   type RemoteRecord,
   type SyncTransport,
@@ -227,5 +228,20 @@ describe('Offline IndexedDB & Sync Engine', () => {
     const reconciled = await testDb.transactions.get(tx.id);
     expect(reconciled?.amount).toBe(250);
     expect(reconciled?.syncStatus).toBe('synced');
+  });
+  it('does not queue duplicate defaults when the server already created them (pull before seed)', async () => {
+    // What the on_auth_user_created trigger leaves on the server
+    for (const [i, name] of ['Salary', 'Food & Dining'].entries()) {
+      await transport.upsertRecord('categories', {
+        id: `srv-cat-${i}`, user_id: userId, name, type: i ? 'expense' : 'income',
+        is_default: true, updated_at: '2026-12-11T00:00:00Z',
+      });
+    }
+
+    await runSync(userId, { database: testDb, transport, isOnline: true });
+    await seedDefaultsForUser(testDb, userId);
+
+    expect(await testDb.categories.count()).toBe(2);
+    expect(await testDb.syncQueue.where('entity').equals('categories').count()).toBe(0);
   });
 });

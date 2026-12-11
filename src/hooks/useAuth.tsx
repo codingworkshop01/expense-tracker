@@ -74,19 +74,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const isOnline = useNetworkStatus();
 
   const bootstrapUser = useCallback(async (profile: UserProfile, syncCloud: boolean) => {
-    await seedDefaultsForUser(db, profile.id);
-    await materializeDueRecurringTransactions(profile.id);
-    setUser(profile);
-
-    if (syncCloud && isSupabaseConfigured && navigator.onLine) {
+    const cloudOnline = syncCloud && isSupabaseConfigured && navigator.onLine;
+    // Pull first: the server's on_auth_user_created trigger already made the default
+    // categories/payment methods, and seeding a second set locally hits its unique index (409).
+    // shortcut: a cloud user offline on a fresh device still seeds locally; remap by name if that shows up.
+    if (cloudOnline) {
       setSyncing(true);
       try {
-        const res = await runSync(profile.id, { isOnline: true });
-        setLastSyncResult(res);
+        setLastSyncResult(await runSync(profile.id, { isOnline: true }));
       } finally {
         setSyncing(false);
       }
     }
+    await seedDefaultsForUser(db, profile.id);
+    await materializeDueRecurringTransactions(profile.id);
+    setUser(profile);
   }, []);
 
   useEffect(() => {
